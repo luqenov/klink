@@ -1,11 +1,51 @@
 [project]
 name = "klink"
-version = "0.1.0"
-description = "Add your description here"
+version = "0.2.0"
+description = "Discord bot that expands GitHub code links and embeds Twitter/X posts"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = [
-    "aiohttp>=3.13.3",
-    "discord-py>=2.7.1",
-    "requests>=2.32.5",
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "luqenov" }]
+keywords = ["discord", "bot", "github", "twitter", "discord.py"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Framework :: Discord",
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Communications :: Chat",
 ]
+dependencies = [
+    "aiohttp>=3.10",
+    "discord.py>=2.4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["cogs", "utils"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
