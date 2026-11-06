@@ -3,7 +3,6 @@
 <div align="center">
 
 [![CI](https://codeberg.org/luqenov/klink/actions/workflows/ci.yml/badge.svg?branch=main)](https://codeberg.org/luqenov/klink/actions)
-[![License](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue?logo=python&logoColor=white)](https://www.python.org)
 [![discord.py](https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&logoColor=white)](https://discordpy.readthedocs.io)
 [![Status](https://img.shields.io/badge/status-active-success.svg)](#)
@@ -111,43 +110,4 @@ The bot replies with a card containing the author, text, quote, media and availa
 | `k.reload <cog>` | Reload a cog. Owner only. |
 | `k.sync` | Sync application commands. Owner only. |
 
-## Troubleshooting
-
-### `Discord token not found`
-
-Set `DISCORD_TOKEN` or create `config.py` from `config.example.py`.
-
-### The bot is online but does not answer
-
-- Enable **Message Content Intent** in the Discord Developer Portal.
-- Check that the bot can read and send messages in the channel.
-- Make sure the GitHub link includes a `#L` line anchor.
-- Private repositories are not supported by the raw GitHub endpoint used for snippets.
-
-### No Twitter/X card
-
-The post may be deleted, protected or unavailable through fxtwitter. The bot then sends a plain fallback message.
-
-### The original embed is not suppressed
-
-Grant `Manage Messages` to the bot. Without it, the bot still posts its own card, but Discord keeps the original embed.
-
-### A snippet is cut off
-
-The bot limits snippets by `SNIPPET_MAX_CHARS` and `SNIPPET_MAX_LINES` to stay within Discord message limits. Increase them if needed, but keep the final message under 2000 characters.
-
-## Privacy
-
-The bot sends GitHub links to `raw.githubusercontent.com` and Twitter/X links to `api.fxtwitter.com`. Message contents are processed in memory and are not stored. Tokens are read from the environment or `config.py` and are never logged. This project collects no telemetry.
-
-## Development
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-```bash
-make check
-```
-
-## License
-
-[GNU General Public License v3.0 or later](LICENSE).
+Having trouble? See the [troubleshooting page](https://codeberg.org/luqenov/klink/wiki/Troubleshooting) on the wiki.
