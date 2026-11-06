@@ -245,8 +245,8 @@ async def _fetch_text(
 ) -> str | None:
     for attempt in range(max(0, retries) + 1):
         try:
-            request_timeout = aiohttp.ClientTimeout(total=request_timeout)
-            async with session.get(url, headers=headers, timeout=request_timeout) as response:
+            client_timeout = aiohttp.ClientTimeout(total=request_timeout)
+            async with session.get(url, headers=headers, timeout=client_timeout) as response:
                 if response.status == 200:
                     return await response.text()
                 if response.status == 404:
@@ -286,7 +286,7 @@ def format_snippet(snippet: Snippet, *, max_chars: int = 1900) -> str:
         suffix = TRUNCATED_MARKER
         overhead = len(header) + 3 + (2 * len(fence)) + len(snippet.language) + len(suffix)
         budget = max(0, max_chars - overhead)
-        body = body[: max(0, budget - 1)].rstrip() + "…" if budget > 1 else ""
+        body = body[: budget - 1].rstrip() + "…" if budget > 1 else ""
 
     return f"{header}\n{fence}{snippet.language}\n{body}\n{fence}{suffix}"
 
