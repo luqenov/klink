@@ -100,10 +100,19 @@ class Settings:
             github_token=_env("GITHUB_TOKEN"),
             command_prefix=_env("COMMAND_PREFIX") or DEFAULT_PREFIX,
             log_level=log_level,
-            max_links_per_message=_env_int("MAX_LINKS_PER_MESSAGE", 3, minimum=1),
-            snippet_max_chars=_env_int("SNIPPET_MAX_CHARS", 1800, minimum=200),
+            max_links_per_message=min(
+                _env_int("MAX_LINKS_PER_MESSAGE", 3, minimum=1),
+                10,
+            ),
+            snippet_max_chars=min(
+                _env_int("SNIPPET_MAX_CHARS", 1800, minimum=200),
+                1900,
+            ),
             snippet_max_lines=_env_int("SNIPPET_MAX_LINES", 400, minimum=1),
-            tweet_max_chars=_env_int("TWEET_MAX_CHARS", 1500, minimum=200),
+            tweet_max_chars=min(
+                _env_int("TWEET_MAX_CHARS", 1500, minimum=200),
+                4000,
+            ),
             request_timeout=_env_float("REQUEST_TIMEOUT", 10.0, minimum=1.0),
             request_retries=_env_int("REQUEST_RETRIES", 2, minimum=0),
             cooldown_seconds=_env_float("COOLDOWN_SECONDS", 4.0, minimum=0.0),
