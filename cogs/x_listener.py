@@ -1,71 +1,124 @@
+"""Listen for Twitter/X links and replace their embeds with a custom card."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+import aiohttp
 import discord
 from discord.ext import commands
-import asyncio
-from utils.twitter import TwitterPost
-from discord.http import Route 
+from discord.http import Route
+
+from utils.cache import Cooldown, TTLSet
+from utils.twitter import (
+    USER_AGENT,
+    FxTwitterClient,
+    TwitterPost,
+    build_tweet_payload,
+    extract_tweet_urls,
+    format_tweet_text,
+)
+
+logger = logging.getLogger(__name__)
+
 
 class XListener(commands.Cog):
-    def __init__(self, bot: commands.Bot):
+    """Expand Twitter/X posts into readable Components V2 cards."""
+
+    def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
+        self.settings = bot.settings
+        self._session: aiohttp.ClientSession | None = None
+        self._client: FxTwitterClient | None = None
+        self._cooldowns = Cooldown(self.settings.cooldown_seconds)
+        self._seen = TTLSet(self.settings.dedup_seconds)
+
+    async def cog_load(self) -> None:
+        self._session = aiohttp.ClientSession(
+            headers={"User-Agent": USER_AGENT},
+            timeout=aiohttp.ClientTimeout(total=self.settings.request_timeout),
+        )
+        self._client = FxTwitterClient(
+            self._session,
+            timeout=self.settings.request_timeout,
+            retries=self.settings.request_retries,
+        )
+
+    async def cog_unload(self) -> None:
+        if self._session is not None:
+            await self._session.close()
+            self._session = None
+            self._client = None
 
     @commands.Cog.listener()
-    async def on_message(self, message: discord.Message):
-        if message.author.bot or message.guild is None:
+    async def on_message(self, message: discord.Message) -> None:
+        if message.author.bot or message.guild is None or not message.content:
             return
 
-        found_tweets = [
-            parsed_data for word in message.content.split() 
-            if (parsed_data := TwitterPost.parse_url(word)) is not None
-        ]
-
-        if not found_tweets:
+        references = extract_tweet_urls(message.content)
+        if not references:
             return
 
-        try:
-            await asyncio.sleep(0.5)
-            await message.edit(suppress=True)
-        except (discord.Forbidden, discord.NotFound):
-            pass
+        channel = message.channel
+        permissions = channel.permissions_for(message.guild.me)
+        if not permissions.send_messages:
+            return
+        if not self._cooldowns.allow(f"{channel.id}:{message.author.id}"):
+            return
+        if self._client is None:
+            return
 
-        for tweet_data in found_tweets:
-            post = await TwitterPost.fetch(tweet_data['username'], tweet_data['tweet_id'])
-
-            if not post or not post.video_urls:
-                continue  
-
-            content = f"**{post.author}** (@{post.username})"
-            if post.replying_to:
-                content += f"\nReplying to @{post.replying_to}"
-            if post.text:
-                content += f"\n{post.text}"
-
-            if post.quote_author and post.quote_username and post.quote_text:
-                quoted_lines = post.quote_text.split('\n')
-                formatted_quote = "\n> ".join(quoted_lines)
-                content += f"\n\n> **{post.quote_author}** (@{post.quote_username})\n> {formatted_quote}"
-
-            container_components = [{"type": 10, "content": content}]
-
-            media_items = [{"media": {"url": url}} for url in post.video_urls]
-            container_components.append({"type": 12, "items": media_items})
-
-            payload = {
-                "components": [{
-                    "type": 17,
-                    "accent_color": 0x1DA1F2, 
-                    "components": container_components
-                }],
-                "message_reference": {
-                    "message_id": str(message.id)
-                },
-                "flags": 32768  
-            }
-
+        if permissions.manage_messages:
             try:
-                route = Route('POST', '/channels/{channel_id}/messages', channel_id=message.channel.id)
-                await self.bot.http.request(route, json=payload)
-            except Exception as e:
-                print(f"Erro ao enviar embed do Twitter: {e}")
+                await asyncio.sleep(0.5)
+                await message.edit(suppress=True)
+            except (discord.Forbidden, discord.NotFound, discord.HTTPException):
+                logger.debug("Could not suppress the original embeds", exc_info=True)
 
-async def setup(bot: commands.Bot):
+        for reference in references[: self.settings.max_links_per_message]:
+            key = f"{channel.id}:{reference.tweet_id}"
+            if key in self._seen:
+                continue
+
+            post = await self._client.fetch(reference)
+            if post is None:
+                continue
+
+            payload = build_tweet_payload(
+                post,
+                message.id,
+                max_chars=self.settings.tweet_max_chars,
+            )
+            try:
+                route = Route(
+                    "POST",
+                    "/channels/{channel_id}/messages",
+                    channel_id=channel.id,
+                )
+                await self.bot.http.request(route, json=payload)
+            except discord.HTTPException:
+                logger.exception("Failed to send tweet card; using the fallback")
+                await self._send_fallback(channel, post)
+            else:
+                self._seen.add(key)
+
+    async def _send_fallback(
+        self,
+        channel: discord.abc.Messageable,
+        post: TwitterPost,
+    ) -> None:
+        content = format_tweet_text(post, max_chars=self.settings.tweet_max_chars)
+        if post.media_urls:
+            content += "\n" + "\n".join(post.media_urls[:5])
+        try:
+            await channel.send(
+                content,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except discord.HTTPException:
+            logger.exception("Failed to send the tweet fallback")
+
+
+async def setup(bot: commands.Bot) -> None:
     await bot.add_cog(XListener(bot))
