@@ -10,12 +10,14 @@ repository = "https://codeberg.org/luqenov/klink"
 anyhow = "1"
 dotenvy = "0.15"
 regex = "1"
+percent-encoding = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time", "net", "io-util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
+serenity = { version = "0.12", default-features = false, features = ["client", "gateway", "model", "http", "cache", "rustls_backend"] }
 
 [lints.rust]
 unsafe_code = "forbid"

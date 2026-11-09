@@ -20,7 +20,16 @@ pub struct Settings {
 
 impl Settings {
     pub fn from_env() -> Result<Self> {
-        Self::load(|name| std::env::var(name).ok())
+        let file = match dotenvy::from_path_iter(".env") {
+            Ok(values) => values
+                .collect::<Result<std::collections::HashMap<_, _>, _>>()
+                .map_err(|_| anyhow::anyhow!("Invalid .env configuration."))?,
+            Err(dotenvy::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+                Default::default()
+            }
+            Err(_) => bail!("Could not read .env configuration."),
+        };
+        Self::load(|name| std::env::var(name).ok().or_else(|| file.get(name).cloned()))
     }
 
     pub fn load(get: impl Fn(&str) -> Option<String>) -> Result<Self> {
