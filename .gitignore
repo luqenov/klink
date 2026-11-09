@@ -1,6 +1,7 @@
 # Secrets
 /config.py
 .env
+/target/
 
 # Python
 __pycache__/
