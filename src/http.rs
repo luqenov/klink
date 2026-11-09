@@ -82,33 +82,51 @@ impl Fetcher {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
     };
 
-    async fn server(responses: Vec<String>) -> (Url, tokio::task::JoinHandle<Vec<String>>) {
+    pub(crate) async fn server(
+        responses: Vec<String>,
+    ) -> (Url, tokio::task::JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = Url::parse(&format!("http://{}/test", listener.local_addr().unwrap())).unwrap();
         let task = tokio::spawn(async move {
             let mut requests = Vec::new();
             for response in responses {
-                let (mut socket, _) = listener.accept().await.unwrap();
+                let (mut socket, _) =
+                    tokio::time::timeout(Duration::from_secs(3), listener.accept())
+                        .await
+                        .expect("Test server did not receive the expected request")
+                        .unwrap();
                 let mut data = Vec::new();
                 loop {
                     let mut chunk = [0; 1024];
-                    let size = socket.read(&mut chunk).await.unwrap();
+                    let size =
+                        tokio::time::timeout(Duration::from_secs(3), socket.read(&mut chunk))
+                            .await
+                            .expect("Test server request was incomplete")
+                            .unwrap();
                     if size == 0 {
                         break;
                     }
                     data.extend_from_slice(&chunk[..size]);
-                    if data.windows(4).any(|w| w == b"\r\n\r\n") {
-                        break;
+                    if let Some(end) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let headers = String::from_utf8_lossy(&data[..end]).to_lowercase();
+                        let length = headers
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length: "))
+                            .and_then(|s| s.parse::<usize>().ok())
+                            .unwrap_or(0);
+                        if data.len() >= end + 4 + length {
+                            break;
+                        }
                     }
                 }
-                requests.push(String::from_utf8(data).unwrap().to_lowercase());
+                requests.push(String::from_utf8(data).unwrap());
                 socket.write_all(response.as_bytes()).await.unwrap();
             }
             requests
@@ -116,7 +134,7 @@ mod tests {
         (url, task)
     }
 
-    fn response(status: u16, body: &str) -> String {
+    pub(crate) fn response(status: u16, body: &str) -> String {
         format!(
             "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
@@ -133,8 +151,12 @@ mod tests {
         );
         let requests = server.await.unwrap();
         assert_eq!(requests.len(), 2);
-        assert!(requests[0].contains("authorization: bearer test-token"));
-        assert!(requests[0].contains("user-agent: klink/0.2"));
+        assert!(
+            requests[0]
+                .to_lowercase()
+                .contains("authorization: bearer test-token")
+        );
+        assert!(requests[0].to_lowercase().contains("user-agent: klink/0.2"));
     }
 
     #[tokio::test]

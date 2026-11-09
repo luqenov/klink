@@ -55,7 +55,7 @@ pub fn parse_url(input: &str) -> Option<Reference> {
         .trim_matches('/')
         .split('/')
         .filter(|p| !p.is_empty())
-        .map(|p| percent_decode(p))
+        .map(percent_decode)
         .collect();
     if parts.len() < 5 || parts[2] != "blob" {
         return None;
@@ -172,8 +172,12 @@ pub fn select(
     max_lines: usize,
     max_chars: usize,
 ) -> Option<Snippet> {
-    let lines: Vec<&str> = text.lines().collect();
-    if reference.start > lines.len() || max_lines == 0 {
+    let lines = crate::split_lines(text);
+    if reference.start == 0
+        || reference.end < reference.start
+        || reference.start > lines.len()
+        || max_lines == 0
+    {
         return None;
     }
     let end = reference
@@ -226,7 +230,7 @@ pub fn format(snippet: &Snippet, max_chars: usize) -> String {
         .max()
         .unwrap_or(0);
     // Extremely long runs must not make the delimiters themselves exceed Discord's limit.
-    let fence = "`".repeat((longest + 1).max(3).min(max_chars / 8));
+    let fence = "`".repeat((longest + 1).clamp(3, (max_chars / 8).max(3)));
     let body_source = if longest + 1 > fence.len() {
         snippet.text.replace('`', "`\u{200b}")
     } else {

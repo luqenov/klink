@@ -214,10 +214,8 @@ pub fn format(post: &Post, max_chars: usize) -> String {
         && !post.quote_author.is_empty()
         && !post.quote_username.is_empty()
     {
-        let quote = escape_mentions(&post.quote_text)
-            .lines()
-            .collect::<Vec<_>>()
-            .join("\n> ");
+        let escaped = escape_mentions(&post.quote_text);
+        let quote = crate::split_lines(&escaped).join("\n> ");
         parts.push(format!(
             "> **{}** (@{})\n> {quote}",
             escape_markdown(&post.quote_author),
