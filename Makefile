@@ -1,20 +1,19 @@
 .PHONY: install lint format test check run
 
 install:
-	uv sync --extra dev
+	cargo build --release --locked
 
 lint:
-	uv run ruff check .
-	uv run ruff format --check .
+	cargo fmt --all -- --check
+	cargo clippy --locked --all-targets -- -D warnings
 
 format:
-	uv run ruff format .
-	uv run ruff check --fix .
+	cargo fmt --all
 
 test:
-	uv run pytest
+	cargo test --locked
 
 check: lint test
 
 run:
-	uv run main.py
+	cargo run --locked

@@ -3,8 +3,8 @@
 <div align="center">
 
 [![CI](https://codeberg.org/luqenov/klink/actions/workflows/ci.yml/badge.svg?branch=main)](https://codeberg.org/luqenov/klink/actions)
-[![Python](https://img.shields.io/badge/python-3.12%2B-blue?logo=python&logoColor=white)](https://www.python.org)
-[![discord.py](https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&logoColor=white)](https://discordpy.readthedocs.io)
+[![Rust](https://img.shields.io/badge/rust-stable-orange?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Serenity](https://img.shields.io/badge/serenity-0.12-5865F2?logo=discord&logoColor=white)](https://github.com/serenity-rs/serenity)
 [![Status](https://img.shields.io/badge/status-active-success.svg)](#)
 
 </div>
@@ -22,11 +22,11 @@ A small Discord bot that turns GitHub code links and Twitter/X posts into readab
 - Per-user cooldowns and per-channel deduplication
 - Async HTTP with timeouts and retries
 - Environment-based configuration and structured logging
-- Utility commands for ping, help, reload and command sync
+- Utility commands for ping, help, configuration reload and command sync
 
 ## Requirements
 
-- Python 3.12 or newer
+- Stable Rust and Cargo (edition 2024; CI uses the current stable toolchain)
 - A Discord bot token
 - The **Message Content** intent enabled in the Discord Developer Portal
 - `Send Messages` and `Read Message History` in the channels where the bot runs
@@ -37,7 +37,7 @@ A small Discord bot that turns GitHub code links and Twitter/X posts into readab
 ```bash
 git clone https://codeberg.org/luqenov/klink.git
 cd klink
-uv sync --extra dev
+cargo build --release --locked
 ```
 
 Create a bot at the [Discord Developer Portal](https://discord.com/developers/applications), enable **Message Content Intent**, and invite it with the `bot` scope and the permissions listed above.
@@ -48,18 +48,19 @@ Set the token in the environment:
 
 ```bash
 export DISCORD_TOKEN="your-discord-bot-token"
-uv run main.py
+./target/release/klink
 ```
 
 For a persistent setup, copy the example configuration instead:
 
 ```bash
-cp config.example.py config.py
-$EDITOR config.py
-uv run main.py
+cp .env.example .env
+chmod 600 .env
+$EDITOR .env
+./target/release/klink
 ```
 
-`config.py` is ignored by Git. Environment variables always take precedence.
+`.env` is ignored by Git. Environment variables always take precedence. Run the bot from the directory containing `.env`. Empty environment values use the setting default, rather than the `.env` value.
 
 ### Environment variables
 
@@ -86,7 +87,7 @@ uv run main.py
 Post a link with a line anchor:
 
 ```text
-https://github.com/luqenov/klink/blob/main/main.py#L1-L20
+https://github.com/luqenov/klink/blob/main/src/main.rs#L1-L20
 ```
 
 The bot replies with the selected lines in a fenced code block. Links without a `#L` anchor are ignored.
@@ -107,7 +108,53 @@ The bot replies with a card containing the author, text, quote, media and availa
 | --- | --- |
 | `k.ping` | Show the gateway latency. |
 | `k.help` | List the available commands. |
-| `k.reload <cog>` | Reload a cog. Owner only. |
+| `k.reload <cog>` | Reload `.env` settings and reset listener caches. Owner only. |
 | `k.sync` | Sync application commands. Owner only. |
 
 Having trouble? See the [troubleshooting page](https://codeberg.org/luqenov/klink/wiki/Troubleshooting) on the wiki.
+
+## Migrating from Python
+
+This branch replaces the Python runtime with a Rust binary. All environment variable
+names and defaults above are retained. No Python interpreter or `uv` is required.
+Before replacing a running installation, keep its binary/configuration and stop the
+old process so that only one bot instance replies to messages.
+
+- If you used `config.py`, copy the token manually into `DISCORD_TOKEN` in `.env`
+  or your service environment. The Rust binary never imports or executes Python.
+- `k.reload admin`, `k.reload git_listener` and `k.reload x_listener` (also accepting
+  the `cogs.` prefix) reload configuration and reset both listener caches atomically.
+  Invalid configuration leaves the current runtime active. Token changes require a
+  restart. Code changes require rebuilding and restarting; Python hot reload is gone.
+- Without `OWNER_ID`, owner commands use the Discord application owner or accepted
+  team administrators/developers. An explicit `OWNER_ID` overrides that discovery.
+- Startup and `k.sync` synchronize the same empty application-command tree as the
+  Python bot; the commands listed above are prefix commands, not slash commands.
+- GitHub deduplication now includes the branch, and simultaneous expansions reserve
+  a link until processing finishes. Successful text fallbacks also count as sent.
+- Plain tweet fallbacks fit the 2,000-character Discord content limit, including
+  media URLs. Cards retain the original Components V2 layout, up to ten media items,
+  and reply only when `Read Message History` is available.
+- HTTP responses are limited to 8 MiB. Redirects are rejected, and request bodies,
+  message contents and credentials are not included in application logs. Upstream
+  failures use the configured retry count and exponential backoff (capped at 32s).
+- Link processing is limited to 32 concurrent messages. Excess work is dropped and
+  logged; this prevents an unbounded queue when the bot receives a burst of links.
+- Ctrl+C and SIGTERM shut down gateway shards cleanly. Configuration reload does
+  not change the startup log level or discovered application owners; restart to
+  refresh those.
+
+Build and verify before switching your service to the Rust executable:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --release --locked
+```
+
+The Rust suite includes golden outputs captured from Python commit `7720e42`,
+plus local HTTP failure tests. These tests do not require a Discord token or call
+GitHub, FxTwitter or Codeberg. Live gateway behavior should additionally be checked
+in a test Discord server, including channels without `Read Message History` and
+`Manage Messages`. Keep the Python version available through Git history for rollback.

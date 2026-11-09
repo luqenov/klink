@@ -2,32 +2,33 @@ name: CI
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main, dev, rust-rewrite]
   pull_request:
 
 jobs:
   test:
     runs-on: codeberg-small
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: "3.12"
-
-      - name: Install uv
-        run: pip install uv
-
-      - name: Install dependencies
-        run: uv sync --extra dev --locked
-
-      - name: Lint
-        run: uv run ruff check .
+          components: rustfmt, clippy
 
       - name: Check formatting
-        run: uv run ruff format --check .
+        run: cargo fmt --all -- --check
+
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Test
-        run: uv run pytest
+        run: cargo test --locked
+
+      - name: Build
+        run: cargo build --locked

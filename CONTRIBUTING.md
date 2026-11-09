@@ -4,12 +4,12 @@ Thanks for taking the time to improve klink.
 
 ## Development
 
-Requirements: Python 3.12+ and [uv](https://docs.astral.sh/uv/).
+Requirements: current stable Rust, Cargo, rustfmt and Clippy.
 
 ```bash
 git clone https://codeberg.org/luqenov/klink.git
 cd klink
-uv sync --extra dev
+cargo build --locked
 ```
 
 Run the checks before sending a change:
@@ -47,8 +47,22 @@ test: cover branch names with slashes
 
 ## Adding a language
 
-Add the extension to `LANGUAGE_BY_EXTENSION` in `utils/github.py` and cover it in `tests/test_github.py`.
+Add the extension to `language_for_path` in `src/github.rs` and cover it in the Rust tests.
 
-## Adding a cog
+## Runtime modules
 
-Create a file in `cogs/`, expose an async `setup(bot)` function, and the bot will load it on the next start or `k.reload <name>`.
+Discord event handling and administrative commands live in `src/bot.rs`. GitHub
+and Twitter parsing/rendering live in `src/github.rs` and `src/twitter.rs`. HTTP
+requests share the bounded client in `src/http.rs`.
+
+`k.reload <cog>` accepts the legacy module names and reloads `.env` settings and
+listener caches; code changes require recompilation and a process restart.
+
+## Compatibility tests
+
+`tests/fixtures/python-parity.json` contains 148 cases captured from the Python
+implementation at commit `7720e42`. `tests/parity.rs` compares Rust outputs against
+those fixtures. Update expected outputs only for an intentional, documented behavior
+change. Unit tests also exercise malformed input, Unicode, cache expiry and eviction,
+concurrent reservations, and HTTP errors with local test servers. No upstream API
+access or real credentials are needed for the suite.
