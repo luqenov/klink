@@ -431,14 +431,16 @@ impl EventHandler for Handler {
     }
 }
 
-pub async fn run(settings: Settings) -> Result<()> {
-    let http = Http::new(&settings.token);
+async fn initialize_application(http: &Http, owner_id: Option<u64>) -> Result<HashSet<UserId>> {
+    let application = http
+        .get_current_application_info()
+        .await
+        .context("Could not read Discord application information")?;
+    // Startup sync runs before gateway READY can initialize this ID. Fetch it
+    // even when OWNER_ID bypasses automatic owner discovery.
+    http.set_application_id(application.id);
     let mut owners = HashSet::new();
-    if settings.owner_id.is_none() {
-        let application = http
-            .get_current_application_info()
-            .await
-            .context("Could not determine bot owner")?;
+    if owner_id.is_none() {
         if let Some(team) = application.team {
             owners.insert(team.owner_user_id);
             owners.extend(
@@ -454,7 +456,12 @@ pub async fn run(settings: Settings) -> Result<()> {
             owners.insert(owner.id);
         }
     }
-    let token = settings.token.clone();
+    Ok(owners)
+}
+
+pub async fn run(settings: Settings) -> Result<()> {
+    let http = Http::new(&settings.token);
+    let owners = initialize_application(&http, settings.owner_id).await?;
     let handler = Arc::new(Handler {
         runtime: RwLock::new(Arc::new(Runtime::new(settings)?)),
         owners,
@@ -465,7 +472,7 @@ pub async fn run(settings: Settings) -> Result<()> {
         | GatewayIntents::GUILD_MESSAGES
         | GatewayIntents::DIRECT_MESSAGES
         | GatewayIntents::MESSAGE_CONTENT;
-    let mut client = Client::builder(&token, intents)
+    let mut client = ClientBuilder::new_with_http(http, intents)
         .event_handler_arc(handler.clone())
         .await?;
     handler.shards.set(client.shard_manager.clone()).ok();
@@ -564,5 +571,69 @@ mod tests {
                 .get("message_reference")
                 .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn startup_sync_works_before_ready_with_and_without_owner_override() {
+        use crate::http::tests::{response, server};
+        let mut owner = User::default();
+        owner.id = UserId::new(7);
+        let application = json!({
+            "id": "123", "name": "test", "icon": null, "description": "",
+            "bot_public": true, "bot_require_code_grant": false,
+            "owner": owner, "verify_key": "", "team": null
+        });
+        for owner_id in [None, Some(42)] {
+            let (url, server) = server(vec![
+                response(200, &application.to_string()),
+                response(200, "[]"),
+            ])
+            .await;
+            let base = format!("http://{}:{}", url.host_str().unwrap(), url.port().unwrap());
+            let http = serenity::http::HttpBuilder::new("fake-token")
+                .proxy(base)
+                .ratelimiter_disabled(true)
+                .client(reqwest::Client::builder().no_proxy().build().unwrap())
+                .build();
+            assert_eq!(http.application_id(), None);
+            assert!(matches!(
+                Command::set_global_commands(&http, vec![]).await,
+                Err(serenity::Error::Http(
+                    serenity::http::HttpError::ApplicationIdMissing
+                ))
+            ));
+            let owners = initialize_application(&http, owner_id).await.unwrap();
+            assert_eq!(http.application_id(), Some(ApplicationId::new(123)));
+            assert_eq!(owners.contains(&UserId::new(7)), owner_id.is_none());
+            // No gateway connection or READY event has occurred.
+            assert!(
+                Command::set_global_commands(&http, vec![])
+                    .await
+                    .unwrap()
+                    .is_empty()
+            );
+            let requests = server.await.unwrap();
+            assert!(requests[0].starts_with("GET /api/v10/oauth2/applications/@me "));
+            assert!(requests[1].starts_with("PUT /api/v10/applications/123/commands "));
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_application_lookup_does_not_initialize_id() {
+        use crate::http::tests::{response, server};
+        let (url, server) = server(vec![response(
+            401,
+            r#"{"code":0,"message":"Unauthorized"}"#,
+        )])
+        .await;
+        let base = format!("http://{}:{}", url.host_str().unwrap(), url.port().unwrap());
+        let http = serenity::http::HttpBuilder::new("fake-token")
+            .proxy(base)
+            .ratelimiter_disabled(true)
+            .client(reqwest::Client::builder().no_proxy().build().unwrap())
+            .build();
+        assert!(initialize_application(&http, Some(42)).await.is_err());
+        assert_eq!(http.application_id(), None);
+        assert_eq!(server.await.unwrap().len(), 1);
     }
 }
